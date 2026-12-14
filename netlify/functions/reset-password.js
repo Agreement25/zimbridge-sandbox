@@ -1,7 +1,6 @@
-// ZimBridge V21 - Customer password reset via ZimBridge code
-// PUBLIC values are in this file on purpose - they are safe, same as in index.html
-// ONLY secret is SUPABASE_SERVICE_ROLE_KEY, from Netlify Env Vars ONLY, never in file
-// Required Netlify Env Var: SUPABASE_SERVICE_ROLE_KEY only
+// ZimBridge V21 FIXED V2 - uses EMAILJS_PRIVATE_KEY + checks Supabase save
+// Netlify Env Vars needed: SUPABASE_SERVICE_ROLE_KEY + EMAILJS_PRIVATE_KEY
+// PUBLIC values in file are safe
 
 exports.handler = async (event) => {
   const headers = { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Methods': 'POST,OPTIONS' };
@@ -12,7 +11,8 @@ exports.handler = async (event) => {
   const EMAILJS_SERVICE = "service_uzg4zyo";
   const EMAILJS_TEMPLATE = "template_xoe2ztx";
   const EMAILJS_PUBLIC_KEY = "LY_dPXxLAvl10y7Oo";
-  if (!SERVICE_KEY) return { statusCode: 500, headers, body: JSON.stringify({ ok:false, error:'not-configured' }) };
+  const EMAILJS_PRIVATE_KEY = process.env.EMAILJS_PRIVATE_KEY;
+  if (!SERVICE_KEY) return { statusCode: 500, headers, body: JSON.stringify({ ok:false, error:'not-configured-service-key' }) };
   let body = {};
   try { body = JSON.parse(event.body || '{}'); } catch(e) {}
   const email = (body.email || '').toLowerCase().trim();
@@ -37,10 +37,20 @@ exports.handler = async (event) => {
     const code = Math.floor(100000 + Math.random()*900000).toString();
     const expires = Date.now() + 10*60*1000;
     await sb('zb_reset_codes?email=eq.' + encodeURIComponent(email), 'DELETE');
-    await sb('zb_reset_codes', 'POST', { email, code, attempts: 0, expires_at: expires, locked_until: 0 });
+    const ins = await sb('zb_reset_codes', 'POST', { email, code, attempts: 0, expires_at: expires, locked_until: 0 });
+    if (ins.status >= 400) {
+      console.log('INSERT FAILED', ins.status, ins.text);
+      return { statusCode: 500, headers, body: JSON.stringify({ ok:false, error:'save-failed', detail: ins.text }) };
+    }
     try {
-      await fetch('https://api.emailjs.com/api/v1.0/email/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ service_id: EMAILJS_SERVICE, template_id: EMAILJS_TEMPLATE, user_id: EMAILJS_PUBLIC_KEY, template_params: { code, to_email: email, from_name: 'ZimBridge', subject: 'ZimBridge - Your verification code' } }) });
-    } catch(e) {}
+      const er = await fetch('https://api.emailjs.com/api/v1.0/email/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ service_id: EMAILJS_SERVICE, template_id: EMAILJS_TEMPLATE, user_id: EMAILJS_PUBLIC_KEY, accessToken: EMAILJS_PRIVATE_KEY, template_params: { code, to_email: email, from_name: 'ZimBridge', subject: 'ZimBridge - Your verification code' } }) });
+      const et = await er.text();
+      console.log('EMAILJS', er.status, et);
+      if (!er.ok) return { statusCode: 500, headers, body: JSON.stringify({ ok:false, error:'email-failed', detail: et }) };
+    } catch(e) {
+      console.log('EMAILJS ERROR', e.message);
+      return { statusCode: 500, headers, body: JSON.stringify({ ok:false, error:'email-failed', detail: e.message }) };
+    }
     return { statusCode: 200, headers, body: JSON.stringify({ ok:true }) };
   }
   if (action === 'verify-reset') {
