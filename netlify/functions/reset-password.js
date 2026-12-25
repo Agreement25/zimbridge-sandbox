@@ -1,3 +1,4 @@
+// REDEPLOY TRIGGER - no logic change
 // FIXED V3.1 - findUser now lists + searches, Supabase has no ?email= filter
 const SUPABASE_URL = "https://xrpingjobhixpkrersgq.supabase.co";
 const EMAILJS_SERVICE = "service_uzg4zyo";
